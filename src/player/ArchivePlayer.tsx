@@ -3,7 +3,8 @@
  *
  * This component deliberately does nothing with the frame's content:
  * no contentWindow / DOM access, no postMessage, no autoplay permission.
- * The user presses Play inside the player.
+ * The user presses Play inside the player. Zoom and position are plain CSS
+ * on our own element (see .feed--fill .player in styles.css).
  *
  * If the archive later provides an authorized embed + player API, this is
  * the only file that needs to change to add playback control.
@@ -11,20 +12,17 @@
 interface Props {
   src: string;
   title: string;
-  /** false = mounted (page loading) but not shown and not tappable. */
-  visible: boolean;
 }
 
-export function ArchivePlayer({ src, title, visible }: Props) {
+export function ArchivePlayer({ src, title }: Props) {
   return (
     <iframe
-      className={visible ? 'player' : 'player player--hidden'}
+      className="player"
       src={src}
       title={title}
-      allow="encrypted-media"
+      allow="encrypted-media; fullscreen"
+      allowFullScreen
       referrerPolicy="strict-origin-when-cross-origin"
-      aria-hidden={!visible}
-      tabIndex={visible ? 0 : -1}
     />
   );
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createLocalStorageStore, STORAGE_KEY } from '../src/storage/localStorageStore';
 import { addVideo, moveVideo, removeVideo, updateVideo } from '../src/storage/videoOps';
-import { extractEmbedUrl, validate, EMPTY_FORM } from '../src/manage/validate';
+import { extractEmbedUrl, formatTime, parseTime, validate, EMPTY_FORM } from '../src/manage/validate';
 import type { Video } from '../src/types';
 
 function memoryStorage(initial: Record<string, string> = {}) {
@@ -94,5 +94,15 @@ describe('form validation', () => {
       title: expect.any(String),
     });
     expect(validate(base).input).toEqual({ pageUrl: base.pageUrl, title: 'כותרת', description: '' });
+  });
+
+  it('parses and formats start times', () => {
+    expect([parseTime(''), parseTime('90'), parseTime('1:00'), parseTime('1:02:03'), parseTime('1:75'), parseTime('abc')]).toEqual([
+      0, 90, 60, 3723, null, null,
+    ]);
+    expect([formatTime(60), formatTime(95), formatTime(3723)]).toEqual(['1:00', '1:35', '1:02:03']);
+    expect(validate({ ...base, startTime: '1:00' }).input?.startSeconds).toBe(60);
+    expect(validate({ ...base, startTime: 'x' }).errors.startTime).toBeTruthy();
+    expect(validate(base).input).not.toHaveProperty('startSeconds');
   });
 });

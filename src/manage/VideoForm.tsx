@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import type { Video, VideoInput } from '../types';
-import { EMPTY_FORM, validate, type FormErrors, type FormValues } from './validate';
+import { EMPTY_FORM, formatTime, validate, type FormErrors, type FormValues } from './validate';
 
 interface Props {
   initial?: Video;
@@ -35,6 +35,12 @@ const FIELDS: {
     ltr: true,
   },
   {
+    name: 'startTime',
+    label: 'זמן התחלה (לא חובה)',
+    hint: 'למשל 1:00. נשלח כפרמטר בכתובת ההטמעה, ויעבוד רק אם נגן הארכיון תומך בזה.',
+    ltr: true,
+  },
+  {
     name: 'posterUrl',
     label: 'תמונת פוסטר (לא חובה)',
     hint: 'רק תמונה שאושרה לשימוש. בלי תמונה יוצג רקע חלק.',
@@ -53,6 +59,7 @@ export function VideoForm({ initial, onSubmit, onCancel }: Props) {
           credit: initial.credit ?? '',
           embedUrl: initial.embedUrl ?? '',
           posterUrl: initial.posterUrl ?? '',
+          startTime: initial.startSeconds ? formatTime(initial.startSeconds) : '',
         }
       : EMPTY_FORM,
   );
@@ -94,7 +101,7 @@ export function VideoForm({ initial, onSubmit, onCancel }: Props) {
               <input
                 {...common}
                 type="text"
-                inputMode={f.ltr ? 'url' : f.name === 'year' ? 'numeric' : undefined}
+                inputMode={f.name === 'startTime' ? 'text' : f.ltr ? 'url' : f.name === 'year' ? 'numeric' : undefined}
                 onChange={(e) => setValues({ ...values, [f.name]: e.target.value })}
               />
             )}

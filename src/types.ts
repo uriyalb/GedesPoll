@@ -11,6 +11,11 @@ export interface Video {
   embedUrl?: string;
   /** Poster image, only if it is cleared for use. */
   posterUrl?: string;
+  /**
+   * Requested start time in seconds. Sent to the archive only as a URL
+   * parameter on the embed link; it works only if the archive's player honors it.
+   */
+  startSeconds?: number;
 }
 
 export type VideoInput = Omit<Video, 'id'>;
