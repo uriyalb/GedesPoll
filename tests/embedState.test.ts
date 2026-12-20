@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { frameModeFor, initialEmbedState, reduceEmbed, type EmbedAction, type EmbedState } from '../src/feed/embedState';
+import { embedSrc, mountedFrameIds } from '../src/feed/embedState';
+import { DEFAULT_SETTINGS, normalizeSettings } from '../src/settings/settings';
+import { createSettingsStore, SETTINGS_KEY } from '../src/settings/settingsStore';
 import type { Video } from '../src/types';
 
 const v = (id: string, embed = true): Video => ({
@@ -9,88 +11,77 @@ const v = (id: string, embed = true): Video => ({
   description: '',
   ...(embed ? { embedUrl: `https://example.org/${id}/?mode=iframe` } : {}),
 });
+const ids = (s: Set<string>) => [...s];
 
-const run = (videos: Video[], flag: boolean, actions: EmbedAction[], start = initialEmbedState()) =>
-  actions.reduce<EmbedState>((s, a) => reduceEmbed(s, a, videos, flag), start);
+describe('which iframes exist', () => {
+  const all = ['a', 'b', 'c', 'd', 'e', 'f'].map((id) => v(id));
 
-const frames = (s: EmbedState, videos: Video[]) =>
-  videos.filter((x) => frameModeFor(s, x.id) !== 'none').map((x) => x.id);
-
-describe('embed state', () => {
-  const all = [v('a'), v('b'), v('c'), v('d')];
-
-  it('mounts no iframe before the user taps', () => {
-    for (const flag of [false, true]) {
-      const s = run(all, flag, [{ type: 'activate', index: 1 }, { type: 'activate', index: 2 }]);
-      expect(frames(s, all)).toEqual([]);
-      expect(s.embedMode).toBe(false);
-    }
+  it('none while embed mode is off', () => {
+    expect(ids(mountedFrameIds(all, 2, false, 3))).toEqual([]);
   });
 
-  it('flag off: only the tapped active card has an iframe, and leaving removes it', () => {
-    let s = run(all, false, [{ type: 'reveal' }]);
-    expect(frames(s, all)).toEqual(['a']);
-    expect(frameModeFor(s, 'a')).toBe('visible');
-    s = reduceEmbed(s, { type: 'activate', index: 1 }, all, false);
-    expect(frames(s, all)).toEqual([]);
+  it('active card plus the next N', () => {
+    expect(ids(mountedFrameIds(all, 0, true, 0))).toEqual(['a']);
+    expect(ids(mountedFrameIds(all, 0, true, 2))).toEqual(['a', 'b', 'c']);
+    expect(ids(mountedFrameIds(all, 1, true, 3))).toEqual(['b', 'c', 'd', 'e']);
   });
 
-  it('flag on: preloads exactly the next card, hidden, after the tap', () => {
-    const s = run(all, true, [{ type: 'reveal' }]);
-    expect(frames(s, all)).toEqual(['a', 'b']);
-    expect(frameModeFor(s, 'b')).toBe('hidden');
+  it('leaving a card drops its iframe; still-needed ones keep their id', () => {
+    const before = mountedFrameIds(all, 0, true, 2);
+    const after = mountedFrameIds(all, 1, true, 2);
+    expect(after.has('a')).toBe(false);
+    expect(ids(after).filter((id) => before.has(id))).toEqual(['b', 'c']);
   });
 
-  it('flag on: the preloaded iframe is kept when its card becomes active, hidden until tap', () => {
-    let s = run(all, true, [{ type: 'reveal' }, { type: 'activate', index: 1 }]);
-    expect(s.activeFrameId).toBe('b');
-    expect(frameModeFor(s, 'b')).toBe('hidden');
-    expect(frameModeFor(s, 'a')).toBe('none'); // left card: iframe removed
-    expect(frames(s, all)).toEqual(['b', 'c']);
-    s = reduceEmbed(s, { type: 'reveal' }, all, true);
-    expect(frameModeFor(s, 'b')).toBe('visible');
+  it('skips cards without an official embed URL and stops at the end', () => {
+    const mixed = [v('a'), v('b', false), v('c'), v('d', false)];
+    expect(ids(mountedFrameIds(mixed, 0, true, 3))).toEqual(['a', 'c']);
+    expect(ids(mountedFrameIds(mixed, 3, true, 3))).toEqual([]);
+    expect(ids(mountedFrameIds([], 0, true, 3))).toEqual([]);
   });
 
-  it('does not preload when the next card has no official embed URL', () => {
-    const videos = [v('a'), v('b', false), v('c')];
-    const s = run(videos, true, [{ type: 'reveal' }]);
-    expect(frames(s, videos)).toEqual(['a']);
+  it('never exceeds 1 + preloadCount', () => {
+    for (let n = 0; n <= 3; n++)
+      for (let i = 0; i < all.length; i++) expect(mountedFrameIds(all, i, true, n).size).toBeLessThanOrEqual(1 + n);
   });
+});
 
-  it('does not preload when scrolling backward, and drops a stale preload', () => {
-    let s = run(all, true, [{ type: 'reveal' }, { type: 'activate', index: 1 }]);
-    expect(s.preloadFrameId).toBe('c');
-    s = reduceEmbed(s, { type: 'activate', index: 0 }, all, true);
-    expect(frames(s, all)).toEqual([]);
+describe('embed address', () => {
+  it('is the official URL untouched when no start time is set', () => {
+    expect(embedSrc(v('a'), 't')).toBe('https://example.org/a/?mode=iframe');
+    expect(embedSrc({ ...v('a'), startSeconds: 60 }, '')).toBe('https://example.org/a/?mode=iframe');
+    expect(embedSrc(v('a', false), 't')).toBeUndefined();
   });
-
-  it('drops a preloaded iframe that no longer belongs to the next card (jump)', () => {
-    const s = run(all, true, [{ type: 'reveal' }, { type: 'activate', index: 3 }]);
-    expect(frameModeFor(s, 'b')).toBe('none');
-    expect(frames(s, all)).toEqual([]);
+  it('adds the start time as a URL parameter', () => {
+    expect(embedSrc({ ...v('a'), startSeconds: 60 }, 't')).toBe('https://example.org/a/?mode=iframe&t=60');
+    expect(embedSrc({ ...v('a'), startSeconds: 90.7 }, 'start')).toBe('https://example.org/a/?mode=iframe&start=90');
   });
+});
 
-  it('never has more than two iframes, on any path', () => {
-    const many = Array.from({ length: 8 }, (_, i) => v(`v${i}`, i % 3 !== 2));
-    let s = initialEmbedState();
-    const seq = [0, 1, 2, 3, 2, 5, 6, 7, 0, 1, 4, 3];
-    for (const index of seq) {
-      s = reduceEmbed(s, { type: 'activate', index }, many, true);
-      s = reduceEmbed(s, { type: 'reveal' }, many, true);
-      expect(frames(s, many).length).toBeLessThanOrEqual(2);
-      expect(frames(s, many).filter((id) => frameModeFor(s, id) === 'visible').length).toBeLessThanOrEqual(1);
-    }
+describe('settings', () => {
+  it('defaults: auto-open, fill, preload 2', () => {
+    expect(normalizeSettings(null)).toEqual(DEFAULT_SETTINGS);
+    expect(DEFAULT_SETTINGS).toMatchObject({ autoOpen: true, fill: true, zoom: 1, preloadCount: 2 });
   });
-
-  it('close removes the active iframe', () => {
-    const s = run(all, false, [{ type: 'reveal' }, { type: 'close' }]);
-    expect(frames(s, all)).toEqual([]);
+  it('clamps bad values', () => {
+    expect(normalizeSettings({ zoom: 99, offsetX: -500, preloadCount: 9, startParam: 't=<x>', autoOpen: 'yes' })).toMatchObject({
+      zoom: 5,
+      offsetX: -50,
+      preloadCount: 3,
+      startParam: 'tx',
+      autoOpen: true,
+    });
   });
-
-  it('reveal does nothing on a card without an embed URL', () => {
-    const videos = [v('a', false), v('b')];
-    const s = run(videos, true, [{ type: 'reveal' }]);
-    expect(s.embedMode).toBe(false);
-    expect(frames(s, videos)).toEqual([]);
+  it('persists across a "refresh" and survives corrupt data', () => {
+    const data = new Map<string, string>();
+    const storage = {
+      getItem: (k: string) => data.get(k) ?? null,
+      setItem: (k: string, val: string) => void data.set(k, val),
+      removeItem: (k: string) => void data.delete(k),
+    };
+    createSettingsStore(storage).set({ zoom: 2.5, preloadCount: 3 });
+    expect(createSettingsStore(storage).get()).toMatchObject({ zoom: 2.5, preloadCount: 3, autoOpen: true });
+    data.set(SETTINGS_KEY, '{bad');
+    expect(createSettingsStore(storage).get()).toEqual(DEFAULT_SETTINGS);
   });
 });

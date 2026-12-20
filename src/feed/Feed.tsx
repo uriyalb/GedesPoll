@@ -1,25 +1,22 @@
-import { useEffect, useReducer, useRef } from 'react';
-import { FEATURES } from '../config';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import type { Settings } from '../settings/settings';
 import type { Video } from '../types';
 import { FeedCard } from './FeedCard';
-import { frameModeFor, initialEmbedState, reduceEmbed, type EmbedAction, type EmbedState } from './embedState';
+import { embedSrc, mountedFrameIds } from './embedState';
 import { PRELOAD_AHEAD, usePreloadMeta } from './usePreloadMeta';
 
 interface Props {
   videos: Video[];
-  /** Embed mode already enabled earlier in this session. */
-  embedMode: boolean;
-  onEmbedModeEnabled: () => void;
-  onManage: () => void;
+  settings: Settings;
+  manageHref: string;
 }
 
-export function Feed({ videos, embedMode, onEmbedModeEnabled, onManage }: Props) {
+export function Feed({ videos, settings, manageHref }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
-  const [state, dispatch] = useReducer(
-    (s: EmbedState, a: EmbedAction) => reduceEmbed(s, a, videos, FEATURES.preloadNextEmbed),
-    embedMode,
-    initialEmbedState,
-  );
+  const [activeIndex, setActiveIndex] = useState(0);
+  // Only used when auto-open is off: the user's tap turns embed mode on for the session.
+  const [tapped, setTapped] = useState(false);
+  const embedMode = settings.autoOpen || tapped;
 
   // Detect the active card: the one that fills most of the scroll container.
   useEffect(() => {
@@ -29,8 +26,7 @@ export function Feed({ videos, embedMode, onEmbedModeEnabled, onManage }: Props)
       (entries) => {
         for (const entry of entries) {
           if (entry.isIntersecting && entry.intersectionRatio >= 0.6) {
-            const index = Number((entry.target as HTMLElement).dataset.index);
-            dispatch({ type: 'activate', index });
+            setActiveIndex(Number((entry.target as HTMLElement).dataset.index));
           }
         }
       },
@@ -40,35 +36,43 @@ export function Feed({ videos, embedMode, onEmbedModeEnabled, onManage }: Props)
     return () => observer.disconnect();
   }, [videos]);
 
-  useEffect(() => {
-    if (state.embedMode) onEmbedModeEnabled();
-  }, [state.embedMode, onEmbedModeEnabled]);
+  const active = Math.min(activeIndex, Math.max(0, videos.length - 1));
+  usePreloadMeta(videos, active);
 
-  usePreloadMeta(videos, state.activeIndex, state.direction);
+  const mounted = useMemo(
+    () => mountedFrameIds(videos, active, embedMode, settings.preloadCount),
+    [videos, active, embedMode, settings.preloadCount],
+  );
 
   if (videos.length === 0) {
     return (
       <div className="feed-empty">
         <p>אין עדיין סרטונים בפיד.</p>
-        <button className="btn btn--primary" type="button" onClick={onManage}>
+        <a className="btn btn--primary" href={manageHref}>
           הוספת סרטון
-        </button>
+        </a>
       </div>
     );
   }
 
+  const frameVars = {
+    '--zoom': settings.zoom,
+    '--ox': `${settings.offsetX}%`,
+    '--oy': `${settings.offsetY}%`,
+  } as CSSProperties;
+
   return (
-    <div className="feed" ref={containerRef}>
+    <div className={settings.fill ? 'feed feed--fill' : 'feed'} ref={containerRef} style={frameVars}>
       {videos.map((video, index) => (
         <FeedCard
           key={video.id}
           video={video}
           index={index}
-          isActive={index === state.activeIndex}
-          frame={frameModeFor(state, video.id)}
-          showPoster={index >= state.activeIndex - 1 && index <= state.activeIndex + PRELOAD_AHEAD}
-          onReveal={() => dispatch({ type: 'reveal' })}
-          onClose={() => dispatch({ type: 'close' })}
+          isActive={index === active}
+          frameSrc={mounted.has(video.id) ? embedSrc(video, settings.startParam) : undefined}
+          showPoster={index >= active - 1 && index <= active + PRELOAD_AHEAD}
+          canReveal={!embedMode}
+          onReveal={() => setTapped(true)}
         />
       ))}
     </div>

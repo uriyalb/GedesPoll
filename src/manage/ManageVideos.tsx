@@ -1,10 +1,12 @@
 import { useState } from 'react';
 import { useVideos } from '../storage/useVideos';
+import { SettingsPanel } from './SettingsPanel';
 import { VideoForm } from './VideoForm';
+import { formatTime } from './validate';
 
 type Editing = { mode: 'none' } | { mode: 'add' } | { mode: 'edit'; id: string };
 
-export function ManageVideos() {
+export function ManageVideos({ viewerHref }: { viewerHref: string }) {
   const { videos, add, update, remove, move, reset } = useVideos();
   const [editing, setEditing] = useState<Editing>({ mode: 'none' });
 
@@ -45,13 +47,17 @@ export function ManageVideos() {
     <div className="manage">
       <header className="manage-header">
         <h1>ניהול סרטונים</h1>
-        <button className="btn btn--primary" type="button" onClick={() => setEditing({ mode: 'add' })}>
-          הוספת סרטון
-        </button>
+        <a className="btn btn--small" href={viewerHref}>
+          לצפייה בפיד
+        </a>
       </header>
       <p className="manage-note">
         הסרטונים נוספים ידנית מקישורים לדפי הארכיון. השינויים נשמרים במכשיר הזה ומופיעים בפיד מיד.
       </p>
+
+      <button className="btn btn--primary manage-add" type="button" onClick={() => setEditing({ mode: 'add' })}>
+        הוספת סרטון
+      </button>
 
       {videos.length === 0 ? <p className="manage-empty">אין סרטונים. הוסיפו את הראשון.</p> : null}
 
@@ -61,7 +67,9 @@ export function ManageVideos() {
             <div className="video-item-text">
               <strong>{v.title}</strong>
               <span className="video-item-meta">
-                {[v.year, v.credit].filter(Boolean).join(' · ') || 'בלי שנה וקרדיט'}
+                {[v.year, v.credit, v.startSeconds ? `התחלה ב־${formatTime(v.startSeconds)}` : '']
+                  .filter(Boolean)
+                  .join(' · ') || 'בלי שנה וקרדיט'}
               </span>
               <span className="video-item-tags">
                 <span className={v.embedUrl ? 'tag tag--on' : 'tag'}>
@@ -117,6 +125,8 @@ export function ManageVideos() {
       >
         איפוס לנתוני הדוגמה
       </button>
+
+      <SettingsPanel />
     </div>
   );
 }
